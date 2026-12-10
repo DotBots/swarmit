@@ -621,20 +621,20 @@ int main(void) {
                     if (_app_vars.req_length < 1 + sizeof(swrmt_autostart_pkt_t)) {
                         break;
                     }
-                    const swrmt_autostart_pkt_t *pkt = (const swrmt_autostart_pkt_t *)req->data;
-                    if (_autostart_policy(pkt->policy) != pkt->policy) {
+                    // Read once: the radio ISR can overwrite req_buffer.
+                    const uint8_t policy = ((const swrmt_autostart_pkt_t *)req->data)->policy;
+                    if (_autostart_policy(policy) != policy) {
                         break;
                     }
-                    // A repeat of the policy in effect writes nothing, so the
-                    // host can resend until every robot confirms.
-                    if (pkt->policy == ipc_shared_data.device_info.autostart) {
+                    // A repeat of the policy in effect writes nothing.
+                    if (policy == ipc_shared_data.device_info.autostart) {
                         break;
                     }
                     // Commit from the page as stored: a calibration push in
                     // progress fills _app_vars.config slot by slot, and none
                     // of it belongs in this write.
                     memcpy(&_app_vars.config, (const void *)SWARMIT_NET_CONFIG_START_ADDRESS, sizeof(_app_vars.config));
-                    _app_vars.config.autostart = pkt->policy;
+                    _app_vars.config.autostart = policy;
                     _commit_config_and_reboot();
                 } break;
                 case SWRMT_MSG_LH2_CALIBRATION:
