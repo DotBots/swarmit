@@ -365,3 +365,21 @@ def test_parse_node_status_still_reads_a_daemon_without_device_info():
     )
 
     assert node.info is None
+
+
+@patch("swarmit.client.http.urlopen")
+def test_http_set_autostart_posts_the_policy(urlopen_mock):
+    urlopen_mock.return_value = _MockResponse(body=b"{}")
+    client = HTTPSwarmitClient("http://127.0.0.1:8001")
+    client.set_autostart("power-on", devices=["A"])
+    req = urlopen_mock.call_args.args[0]
+    assert req.full_url.endswith("/autostart")
+    assert json.loads(req.data) == {"policy": "power-on", "devices": ["A"]}
+
+
+@patch("swarmit.client.local.Controller")
+def test_local_set_autostart_delegates(controller_mock):
+    inst = controller_mock.return_value
+    client = LocalSwarmitClient(ControllerSettings())
+    client.set_autostart("off", devices=["A"])
+    inst.set_autostart.assert_called_with("off", devices=["A"])

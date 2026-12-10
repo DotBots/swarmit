@@ -123,6 +123,8 @@ class PayloadType(IntEnum):
     # Generic one-shot query and the one reply it can currently ask for.
     SWARMIT_REQUEST_MESSAGE = 0x8E
     SWARMIT_DEVICE_INFO_RESP = 0x8F
+    # Store the autostart policy in the config page; the robot then resets.
+    SWARMIT_AUTOSTART = 0x90
 
     # Custom messages
     SWARMIT_MESSAGE = 0xA0
@@ -473,6 +475,19 @@ class PayloadStart(PayloadEmpty):
 @dataclass
 class PayloadStop(PayloadEmpty):
     """Dataclass that holds an application stop request packet."""
+
+
+@dataclass
+class PayloadAutostart(Payload):
+    """Host -> device: store this AUTOSTART_POLICIES value, then reset."""
+
+    metadata: list[PayloadFieldMetadata] = dataclasses.field(
+        default_factory=lambda: [
+            PayloadFieldMetadata(name="policy", disp="pol."),
+        ]
+    )
+
+    policy: int = 0
 
 
 @dataclass
@@ -911,6 +926,7 @@ register_parser(PayloadType.SWARMIT_OTA_FINALIZE, PayloadOTAFinalize)
 register_parser(PayloadType.SWARMIT_OTA_FINALIZE_RESP, PayloadOTAFinalizeResp)
 register_parser(PayloadType.SWARMIT_REQUEST_MESSAGE, PayloadRequestMessage)
 register_parser(PayloadType.SWARMIT_DEVICE_INFO_RESP, PayloadDeviceInfo)
+register_parser(PayloadType.SWARMIT_AUTOSTART, PayloadAutostart)
 register_parser(PayloadType.SWARMIT_EVENT_LOG, PayloadEvent)
 register_parser(PayloadType.SWARMIT_MESSAGE, PayloadMessage)
 register_parser(PayloadType.SWARMIT_LH2_CALIBRATION, PayloadCalibrationData)

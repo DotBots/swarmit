@@ -49,6 +49,11 @@ class LocalSwarmitClient:
     def reset(self, locations: dict[str, ResetLocation]) -> None:
         self._controller.reset(locations)
 
+    def set_autostart(
+        self, policy: str, devices: list[str] | None = None
+    ) -> None:
+        self._controller.set_autostart(policy, devices=devices)
+
     def flash(
         self,
         firmware: bytes,

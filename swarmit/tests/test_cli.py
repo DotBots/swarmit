@@ -58,6 +58,7 @@ def test_main_help():
     for gone in ("--adapter", "--mqtt-host", "--network-id"):
         assert gone not in result.output, gone
     for cmd in (
+        "autostart",
         "calibrate-lh2",
         "flash",
         "message",
@@ -426,3 +427,35 @@ def test_serve_local_refuses_lan_ip_bind():
     )
     assert result.exit_code != 0
     assert "refusing to start" in result.output.lower()
+
+
+# ---- autostart ----
+
+
+@patch("swarmit.cli.main.build_client")
+def test_autostart_sets_the_robots_in_the_bootloader(build_client_mock):
+    client = _make_client()
+    client.status.return_value = _bootloader_status("1", "2")
+    build_client_mock.return_value = client
+    result = CliRunner().invoke(main, ["autostart", "power-on"])
+    assert result.exit_code == 0, result.output
+    client.set_autostart.assert_called_once_with("power-on", devices=None)
+    assert "0/2 report autostart power-on" in result.output
+
+
+@patch("swarmit.cli.main.build_client")
+def test_autostart_names_the_running_robots_it_skips(build_client_mock):
+    client = _make_client()
+    client.status.return_value = _running_status("2")
+    build_client_mock.return_value = client
+    result = CliRunner().invoke(main, ["autostart", "off"])
+    assert result.exit_code == 0, result.output
+    assert "stop them first" in result.output
+    assert "No device in the bootloader to set" in result.output
+    client.set_autostart.assert_not_called()
+
+
+def test_autostart_takes_only_known_policies():
+    result = CliRunner().invoke(main, ["autostart", "always"])
+    assert result.exit_code != 0
+    assert "off" in result.output and "power-on" in result.output

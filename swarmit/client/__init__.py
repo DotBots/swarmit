@@ -49,6 +49,12 @@ class SwarmitClient(Protocol):
 
     def reset(self, locations: dict[str, ResetLocation]) -> None: ...
 
+    def set_autostart(
+        self, policy: str, devices: list[str] | None = None
+    ) -> None:
+        """Store an autostart policy on the robots in the bootloader."""
+        ...
+
     def flash(
         self,
         firmware: bytes,

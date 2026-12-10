@@ -1,4 +1,5 @@
 import pytest
+from dotbot_utils.protocol import Packet
 
 from swarmit.testbed.controller import DeviceInfo
 from swarmit.testbed.protocol import (
@@ -146,6 +147,17 @@ def test_device_info_carries_the_autostart_policy_last(name, value):
 
     info = DeviceInfo.from_payload(PayloadDeviceInfo().from_bytes(raw))
     assert info.autostart_name == name
+
+
+def test_autostart_request_is_0x90_and_one_policy_byte():
+    from swarmit.testbed.protocol import PayloadAutostart
+
+    packet = Packet.from_payload(PayloadAutostart(policy=1))
+    raw = bytes(packet.to_bytes())
+    assert raw[-2:] == bytes([0x90, 1])
+    parsed = Packet.from_bytes(raw)
+    assert parsed.payload_type == PayloadType.SWARMIT_AUTOSTART
+    assert parsed.payload.policy == 1
 
 
 def test_a_v4_device_info_reply_reads_as_firmware_to_reflash():

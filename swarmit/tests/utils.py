@@ -119,6 +119,8 @@ class SwarmitNode(threading.Thread):
         self.image_name = image_name
         self.image_version = image_version
         self.answers_device_info = answers_device_info
+        self.autostart = 0
+        self.autostart_writes = 0
         # LH2 state, as the net core reports it: the count doubles as the
         # basestation count, and the flags say the calibration is usable and
         # where it came from. Defaults are the uncalibrated bot, which is also
@@ -192,6 +194,18 @@ class SwarmitNode(threading.Thread):
             self.status = StatusType.Bootloader
         elif payload_type == PayloadType.SWARMIT_RESET:
             self.status = StatusType.Resetting
+        elif payload_type == PayloadType.SWARMIT_AUTOSTART:
+            # As the net core: only in the bootloader, and a repeat of the
+            # policy in effect writes nothing. A write resets the robot, which
+            # bumps the generation counter the controller refetches on.
+            if self.status != StatusType.Bootloader:
+                return
+            if packet.payload.policy == self.autostart:
+                return
+            self.autostart = packet.payload.policy
+            self.autostart_writes += 1
+            self.boot_count += 1
+            self.info_gen = (self.info_gen + 1) % 256
         elif payload_type == PayloadType.SWARMIT_MESSAGE:
             print(
                 f"Node {self.address:08X} received message: {packet.payload.message.decode()}"
@@ -279,6 +293,7 @@ class SwarmitNode(threading.Thread):
                         image_version=encode_string_field(self.image_version),
                         lh2_station_mask=self.lh2_station_mask,
                         lh2_flags=self.lh2_flags,
+                        autostart=self.autostart,
                     )
                 )
             )

@@ -1636,3 +1636,45 @@ def test_controller_stop_survives_a_device_pruned_mid_stop():
 
     assert send_payload.call_count == 3
     controller.terminate()
+
+
+@patch("swarmit.testbed.controller.COMMAND_TIMEOUT", 0.1)
+@patch("swarmit.testbed.controller.COMMAND_ATTEMPT_DELAY", 0.2)
+@patch(
+    "swarmit.testbed.adapter.MarilibSerialAdapter", MarilibSerialAdapterMock
+)
+def test_set_autostart_reaches_only_the_robots_in_the_bootloader():
+    controller = Controller(ControllerSettings(adapter_wait_timeout=0.1))
+    test_adapter = controller.interface.mari.serial_interface
+    ready = SwarmitNode(address=0x01, adapter=test_adapter)
+    running = SwarmitNode(
+        address=0x02, status=StatusType.Running, adapter=test_adapter
+    )
+    for node in (ready, running):
+        test_adapter.add_node(node)
+
+    controller.set_autostart("power-on")
+    time.sleep(0.3)
+    assert (ready.autostart, running.autostart) == (1, 0)
+    # Resent until confirmed, but a robot that holds the policy writes once.
+    assert ready.autostart_writes == 1
+    controller.terminate()
+
+
+def test_set_autostart_refuses_an_unknown_policy():
+    controller = Controller.__new__(Controller)
+    with pytest.raises(ValueError, match="off, power-on"):
+        controller.set_autostart("always")
+
+
+def test_info_panel_shows_the_autostart_policy():
+    from rich.console import Console
+
+    status = {
+        "AA": NodeStatus(info=DeviceInfo(info_version=5, autostart=1)),
+    }
+    console = Console(width=120, record=True)
+    console.print(generate_info(status))
+    text = console.export_text()
+    assert "Autostart" in text
+    assert "power-on" in text

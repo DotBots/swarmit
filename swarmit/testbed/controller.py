@@ -49,6 +49,7 @@ from swarmit.testbed.protocol import (
     FaultType,
     ImageResult,
     ImageState,
+    PayloadAutostart,
     PayloadCalibrationData,
     PayloadMessage,
     PayloadOTAStart,
@@ -1529,6 +1530,47 @@ class Controller:
             else:
                 for device_addr in devices_to_stop:
                     self.send_payload(int(device_addr, 16), PayloadStop())
+            attempts += 1
+            time.sleep(COMMAND_ATTEMPT_DELAY)
+
+    def set_autostart(self, policy: str, devices=None):
+        """Store an autostart policy on the robots waiting in the bootloader.
+
+        A robot that takes a new policy writes its config page and resets
+        into the bootloader; one that already holds it changes nothing, so
+        the request is resent until every target's device info reports it,
+        or after COMMAND_MAX_ATTEMPTS tries. Running robots ignore it.
+        """
+        if policy not in AUTOSTART_POLICIES:
+            raise ValueError(
+                f"unknown autostart policy {policy!r}; use one of "
+                f"{', '.join(AUTOSTART_POLICIES)}"
+            )
+        payload = PayloadAutostart(policy=AUTOSTART_POLICIES[policy])
+        if devices is None:
+            devices = self.settings.devices or []
+        ready_devices = self.ready_devices
+        targets = (
+            ready_devices
+            if not devices
+            else [d for d in devices if d in ready_devices]
+        )
+
+        def confirmed(addr):
+            node = self.status_data.get(addr)
+            info = getattr(node, "info", None)
+            return info is not None and info.autostart_name == policy
+
+        attempts = 0
+        while attempts < COMMAND_MAX_ATTEMPTS and not all(
+            confirmed(addr) for addr in targets
+        ):
+            if not devices:
+                self.send_payload(BROADCAST_ADDRESS, payload)
+            else:
+                for device_addr in targets:
+                    if not confirmed(device_addr):
+                        self.send_payload(int(device_addr, 16), payload)
             attempts += 1
             time.sleep(COMMAND_ATTEMPT_DELAY)
 
