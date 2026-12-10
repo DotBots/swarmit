@@ -131,7 +131,7 @@ static void _handle_packet(uint64_t dst_address, uint8_t *packet, uint8_t length
 
     if (((packet_type >= SWRMT_MSG_STATUS) && (packet_type <= SWRMT_MSG_OTA_CHUNK)) || (packet_type == SWRMT_MSG_LH2_CALIBRATION) ||
         (packet_type == SWRMT_MSG_OTA_BLOCK_REPORT_REQ) || (packet_type == SWRMT_MSG_OTA_FINALIZE) ||
-        (packet_type == SWRMT_MSG_REQUEST_MESSAGE)) {
+        (packet_type == SWRMT_MSG_REQUEST_MESSAGE) || (packet_type == SWRMT_MSG_AUTOSTART)) {
         memcpy(_app_vars.req_buffer, packet, length);
         _app_vars.req_length = length;
         _app_vars.req_received = true;
@@ -612,6 +612,30 @@ int main(void) {
                     memcpy(&_app_vars.notification_buffer[length], &info, sizeof(info));
                     length += sizeof(info);
                     mari_node_tx_payload(_app_vars.notification_buffer, length, &SWARMIT_TX_DEFAULT);
+                } break;
+                case SWRMT_MSG_AUTOSTART:
+                {
+                    if (ipc_shared_data.status != SWRMT_APPLICATION_READY) {
+                        break;
+                    }
+                    if (_app_vars.req_length < 1 + sizeof(swrmt_autostart_pkt_t)) {
+                        break;
+                    }
+                    const swrmt_autostart_pkt_t *pkt = (const swrmt_autostart_pkt_t *)req->data;
+                    if (_autostart_policy(pkt->policy) != pkt->policy) {
+                        break;
+                    }
+                    // A repeat of the policy in effect writes nothing, so the
+                    // host can resend until every robot confirms.
+                    if (pkt->policy == ipc_shared_data.device_info.autostart) {
+                        break;
+                    }
+                    // Commit from the page as stored: a calibration push in
+                    // progress fills _app_vars.config slot by slot, and none
+                    // of it belongs in this write.
+                    memcpy(&_app_vars.config, (const void *)SWARMIT_NET_CONFIG_START_ADDRESS, sizeof(_app_vars.config));
+                    _app_vars.config.autostart = pkt->policy;
+                    _commit_config_and_reboot();
                 } break;
                 case SWRMT_MSG_LH2_CALIBRATION:
                 {

@@ -103,6 +103,7 @@ typedef enum {
     SWRMT_MSG_OTA_FINALIZE_RESP = 0x8D,      // device -> host: image SHA256 match result
     SWRMT_MSG_REQUEST_MESSAGE = 0x8E,        // host -> device: emit one message once
     SWRMT_MSG_DEVICE_INFO_RESP = 0x8F,       // device -> host: what this bot is running
+    SWRMT_MSG_AUTOSTART = 0x90,              // host -> device: store the autostart policy, then reset
     // FIXME: we need better namespacing for these messages, for example,
     // use 0x80 for SwarmIT application type, and then use an internal namespace for SwarmIT messages,
     // like 0x80.0x01 for SwarmIT status, 0x80.0x02 for SwarmIT start, etc.
@@ -193,6 +194,11 @@ _Static_assert(sizeof(swrmt_device_info_pkt_t) == 180,
 _Static_assert(offsetof(swrmt_device_info_pkt_t, lh2_station_mask) == 152, "swrmt_device_info_pkt_t is a wire format");
 _Static_assert(offsetof(swrmt_device_info_pkt_t, lh2_flags) == 154, "swrmt_device_info_pkt_t is a wire format");
 _Static_assert(offsetof(swrmt_device_info_pkt_t, autostart) == 179, "swrmt_device_info_pkt_t is a wire format");
+
+/// Payload of SWRMT_MSG_AUTOSTART.
+typedef struct __attribute__((packed)) {
+    uint8_t policy;                             ///< swrmt_autostart_t
+} swrmt_autostart_pkt_t;
 
 typedef struct __attribute__((packed)) {
     uint32_t index;                             ///< Index of the chunk

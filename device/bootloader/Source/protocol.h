@@ -123,6 +123,11 @@ _Static_assert(offsetof(swrmt_device_info_pkt_t, lh2_station_mask) == 152, "swrm
 _Static_assert(offsetof(swrmt_device_info_pkt_t, lh2_flags) == 154, "swrmt_device_info_pkt_t is a wire format");
 _Static_assert(offsetof(swrmt_device_info_pkt_t, autostart) == 179, "swrmt_device_info_pkt_t is a wire format");
 
+/// Payload of SWRMT_MSG_AUTOSTART.
+typedef struct __attribute__((packed)) {
+    uint8_t policy;                             ///< swrmt_autostart_t
+} swrmt_autostart_pkt_t;
+
 typedef struct __attribute__((packed)) {
     uint32_t index;                             ///< Index of the chunk
     uint8_t  chunk_size;                        ///< Size of the chunk
@@ -173,6 +178,7 @@ typedef enum {
     SWRMT_MSG_OTA_FINALIZE_RESP = 0x8D,      ///< device -> host: image SHA256 match result
     SWRMT_MSG_REQUEST_MESSAGE = 0x8E,        ///< host -> device: emit one message once
     SWRMT_MSG_DEVICE_INFO_RESP = 0x8F,       ///< device -> host: what this bot is running
+    SWRMT_MSG_AUTOSTART = 0x90,              ///< host -> device: store the autostart policy, then reset
 } swrmt_message_type_t;
 
 /// Application type
