@@ -73,9 +73,13 @@ typedef struct __attribute__((packed)) {
     uint8_t  image_sha256[SWRMT_OTA_SHA256_LENGTH];
     char     image_name[SWRMT_INFO_STRING_LEN];
     char     image_version[SWRMT_INFO_STRING_LEN];
+    /// Non-zero from the erase at OTA start until a verified finalize, so an
+    /// image cut off anywhere in between is never autostarted. Taken from
+    /// the padding, which older records hold as zero.
+    uint32_t ota_pending;
     /// Pads the record out to the slot size. Adding a field here costs no
     /// change to the slot layout, and therefore no migration.
-    uint8_t  reserved[12];
+    uint8_t  reserved[8];
 } swrmt_device_record_t;
 
 // NVMC writes whole 32-bit words and faults on an unaligned access, so the
@@ -255,6 +259,7 @@ void device_info_commit_image(void) {
                                ipc_shared_data.ota.pending_name, SWRMT_INFO_STRING_LEN);
     _copy_string_from_volatile(_record.image_version,
                                ipc_shared_data.ota.pending_version, SWRMT_INFO_STRING_LEN);
+    _record.ota_pending = 0;
 
     ipc_shared_data.device_info.image_state = SWRMT_IMAGE_STATE_IDLE;
     ipc_shared_data.device_info.image_result = SWRMT_IMAGE_RESULT_SUCCESS;
@@ -268,6 +273,18 @@ void device_info_fail_image(uint8_t result) {
     ipc_shared_data.device_info.image_state = SWRMT_IMAGE_STATE_IDLE;
     ipc_shared_data.device_info.image_result = result;
     _bump_generation();
+}
+
+void device_info_mark_ota_pending(void) {
+    if (_record.ota_pending != 0) {
+        return;
+    }
+    _record.ota_pending = 1;
+    _record_persist();
+}
+
+bool device_info_ota_pending(void) {
+    return _record.ota_pending != 0;
 }
 
 void device_info_set_image_state(uint8_t state) {

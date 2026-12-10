@@ -13,6 +13,7 @@
  * record can never describe an image that did not fully arrive.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /**
@@ -44,6 +45,21 @@ void device_info_commit_image(void);
  * @param[in] result  a swrmt_image_result_t value
  */
 void device_info_fail_image(uint8_t result);
+
+/**
+ * @brief Record that the user image is about to be erased for an OTA.
+ *
+ * Call before the first page is erased. The mark stays until
+ * device_info_commit_image(), so an image that never passed its whole-image
+ * check is not autostarted. Writes the record only when the mark is not
+ * already set.
+ */
+void device_info_mark_ota_pending(void);
+
+/**
+ * @brief Whether an OTA erased the user image and never finished.
+ */
+bool device_info_ota_pending(void);
 
 /**
  * @brief Track the download state machine (LwM2M Object 5 State).

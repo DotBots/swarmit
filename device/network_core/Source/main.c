@@ -58,15 +58,18 @@ typedef struct __attribute__((packed)) {
     uint32_t coverage_mm[LH2_BASESTATION_COUNT_MAX][4];     ///< by slot: x_min, y_min, x_max, y_max mm; all 0xFF for the default
     char     site_name[SWRMT_LH2_SITE_NAME_LEN];            ///< all 0xFF when absent
     uint8_t  calibration_id[SWRMT_LH2_CALIBRATION_ID_LEN];  ///< all 0xFF when absent
+    uint8_t  autostart;                                     ///< swrmt_autostart_t; 0xFF (erased) and unknown values read as off
+    uint8_t  reserved[3];                                   ///< keeps the size a whole number of words for the NVMC write
 } swarmit_config_t;
 
-_Static_assert(sizeof(swarmit_config_t) == 872,
+_Static_assert(sizeof(swarmit_config_t) == 876,
                "swarmit_config_t is the layout the host writes to the config page");
 _Static_assert(offsetof(swarmit_config_t, station_mask) == 12, "swarmit_config_t is the layout the host writes to the config page");
 _Static_assert(offsetof(swarmit_config_t, homographies) == 16, "swarmit_config_t is the layout the host writes to the config page");
 _Static_assert(offsetof(swarmit_config_t, coverage_mm) == 592, "swarmit_config_t is the layout the host writes to the config page");
 _Static_assert(offsetof(swarmit_config_t, site_name) == 848, "swarmit_config_t is the layout the host writes to the config page");
 _Static_assert(offsetof(swarmit_config_t, calibration_id) == 864, "swarmit_config_t is the layout the host writes to the config page");
+_Static_assert(offsetof(swarmit_config_t, autostart) == 872, "swarmit_config_t is the layout the host writes to the config page");
 _Static_assert(LH2_BASESTATION_COUNT_MAX == SWRMT_LH2_STATIONS, "one config slot per station index");
 
 typedef struct {
@@ -195,6 +198,16 @@ static bool _is_erased(const void *field, size_t length) {
     return true;
 }
 
+/// The policy `stored` names, or off when it names none this firmware knows.
+static uint8_t _autostart_policy(uint8_t stored) {
+    switch (stored) {
+        case SWRMT_AUTOSTART_POWER_ON:
+            return stored;
+        default:
+            return SWRMT_AUTOSTART_OFF;
+    }
+}
+
 static void _load_config(void) {
     // load config into RAM. On virgin flash every field reads back as 0xFFFFFFFFu.
     // magic gates the whole page; has_net_id and station_mask gate their
@@ -248,6 +261,12 @@ static void _load_config(void) {
     // this: (0, 0) reads the same for "uncalibrated" and "at the origin".
     ipc_shared_data.device_info.lh2_station_mask = (uint16_t)mask;
     ipc_shared_data.device_info.lh2_flags = calibrated ? (SWRMT_LH2_FLAG_VALID | SWRMT_LH2_FLAG_FROM_FLASH) : 0;
+
+    // Read by the bootloader once net_ready is set, to decide whether this
+    // boot starts the user image.
+    ipc_shared_data.device_info.autostart = (cfg_flash->magic == SWARMIT_CONFIG_MAGIC_VALUE)
+        ? _autostart_policy(_app_vars.config.autostart)
+        : SWRMT_AUTOSTART_OFF;
 
     if (calibrated) {
         _app_vars.lh2_calibration_ready = true;
@@ -586,6 +605,7 @@ int main(void) {
                     for (size_t i = 0; i < SWRMT_LH2_CALIBRATION_ID_LEN; i++) {
                         info.lh2_calibration_id[i] = ipc_shared_data.lh2_calibration.calibration_id[i];
                     }
+                    info.autostart = ipc_shared_data.device_info.autostart;
 
                     size_t length = 0;
                     _app_vars.notification_buffer[length++] = SWRMT_MSG_DEVICE_INFO_RESP;
