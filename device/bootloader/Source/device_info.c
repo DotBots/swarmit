@@ -73,9 +73,12 @@ typedef struct __attribute__((packed)) {
     uint8_t  image_sha256[SWRMT_OTA_SHA256_LENGTH];
     char     image_name[SWRMT_INFO_STRING_LEN];
     char     image_version[SWRMT_INFO_STRING_LEN];
+    /// Non-zero from the erase at OTA start until a verified finalize, so an
+    /// image cut off anywhere in between is never autostarted.
+    uint32_t ota_pending;
     /// Pads the record out to the slot size. Adding a field here costs no
     /// change to the slot layout, and therefore no migration.
-    uint8_t  reserved[12];
+    uint8_t  reserved[8];
 } swrmt_device_record_t;
 
 // NVMC writes whole 32-bit words and faults on an unaligned access, so the
@@ -233,8 +236,12 @@ void device_info_init(void) {
     // Until boot-time verification lands, the record is trusted as written:
     // it was only ever stored after a whole-image SHA256 match.
     ipc_shared_data.device_info.image_state = SWRMT_IMAGE_STATE_IDLE;
-    ipc_shared_data.device_info.image_result =
-        (_record.image_size > 0) ? SWRMT_IMAGE_RESULT_SUCCESS : SWRMT_IMAGE_RESULT_INITIAL;
+    if (_record.ota_pending) {
+        ipc_shared_data.device_info.image_result = SWRMT_IMAGE_RESULT_UPDATE_FAILED;
+    } else {
+        ipc_shared_data.device_info.image_result =
+            (_record.image_size > 0) ? SWRMT_IMAGE_RESULT_SUCCESS : SWRMT_IMAGE_RESULT_INITIAL;
+    }
     _publish();
     // Advances and persists the counter, so this boot presents a value no
     // previous boot or event has used. Also writes the bumped boot_count,
@@ -255,6 +262,7 @@ void device_info_commit_image(void) {
                                ipc_shared_data.ota.pending_name, SWRMT_INFO_STRING_LEN);
     _copy_string_from_volatile(_record.image_version,
                                ipc_shared_data.ota.pending_version, SWRMT_INFO_STRING_LEN);
+    _record.ota_pending = 0;
 
     ipc_shared_data.device_info.image_state = SWRMT_IMAGE_STATE_IDLE;
     ipc_shared_data.device_info.image_result = SWRMT_IMAGE_RESULT_SUCCESS;
@@ -268,6 +276,18 @@ void device_info_fail_image(uint8_t result) {
     ipc_shared_data.device_info.image_state = SWRMT_IMAGE_STATE_IDLE;
     ipc_shared_data.device_info.image_result = result;
     _bump_generation();
+}
+
+void device_info_mark_ota_pending(void) {
+    if (_record.ota_pending != 0) {
+        return;
+    }
+    _record.ota_pending = 1;
+    _record_persist();
+}
+
+bool device_info_ota_pending(void) {
+    return _record.ota_pending != 0;
 }
 
 void device_info_set_image_state(uint8_t state) {

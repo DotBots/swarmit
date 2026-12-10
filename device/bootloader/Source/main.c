@@ -49,6 +49,16 @@ _Static_assert(sizeof(SWRMT_FW_VERSION) <= 32, "SWRMT_FW_VERSION exceeds the 32-
 #define SWRMT_BOOT_INTENT_USER_IMAGE    (0xC0DEC0DEu)
 #define SWRMT_BOOT_INTENT_BOOTLOADER    (0xB007B007u)
 
+// The non-secure windows the SPU opens for the user image, by region: flash
+// regions are 16 KiB, RAM regions 8 KiB.
+#define NS_FLASH_FIRST_REGION       (4U)
+#define NS_FLASH_REGION_COUNT       (60U)
+#define NS_RAM_FIRST_REGION         (4U)
+#define NS_RAM_REGION_COUNT         (48U)
+#define SPU_FLASH_REGION_SIZE       (0x4000U)
+#define SPU_RAM_REGION_SIZE         (0x2000U)
+#define RAM_BASE_ADDRESS            (0x20000000U)
+
 #define BATTERY_UPDATE_DELAY        (1000U)
 #define POSITION_UPDATE_DELAY_MS    (100U) ///< 100ms delay between each position update
 
@@ -80,6 +90,10 @@ static const gpio_t _status_green_led = { .port = DB_RGB_LED_PWM_GREEN_PORT, .pi
 static const gpio_t _status_blue_led = { .port = DB_RGB_LED_PWM_BLUE_PORT, .pin = DB_RGB_LED_PWM_BLUE_PIN };
 
 static bootloader_app_data_t _bootloader_vars = { 0 };
+
+#if defined(BOARD_DOTBOT_V3)
+static const gpio_t _sw2 = { .port = 1, .pin = 9 };  ///< mcu-sw, pulled up by R4, low when pressed
+#endif
 
 typedef void (*reset_handler_t)(void) __attribute__((cmse_nonsecure_call));
 
@@ -157,7 +171,7 @@ static void setup_ns_user(void) {
     // Configure secure RAM. One RAM region takes 8KiB so secure RAM is 32KiB.
     tz_configure_ram_secure(0, 3);
     // Configure non secure RAM
-    tz_configure_ram_non_secure(4, 48);
+    tz_configure_ram_non_secure(NS_RAM_FIRST_REGION, NS_RAM_REGION_COUNT);
 
     // Configure Non Secure Callable subregion
     NRF_SPU_S->FLASHNSC[0].REGION = 3;
@@ -283,6 +297,70 @@ static void _load_calibration(void) {
     _report_lh2_sensor(localization_init((float (*)[3][3])ipc_shared_data.lh2_calibration.homographies, station_mask, (const uint32_t (*)[LH2_COVERAGE_MM_LEN])ipc_shared_data.lh2_calibration.coverage_mm));
 }
 
+/// Whether the user image's vector table can be booted: an initial stack
+/// pointer inside non-secure RAM and a Thumb reset handler inside non-secure
+/// flash. Rejects erased flash; a valid table over a partial image passes.
+static bool _image_bootable(void) {
+    const uint32_t ram_start   = RAM_BASE_ADDRESS + NS_RAM_FIRST_REGION * SPU_RAM_REGION_SIZE;
+    const uint32_t ram_end     = ram_start + NS_RAM_REGION_COUNT * SPU_RAM_REGION_SIZE;
+    const uint32_t flash_start = NS_FLASH_FIRST_REGION * SPU_FLASH_REGION_SIZE;
+    const uint32_t flash_end   = flash_start + NS_FLASH_REGION_COUNT * SPU_FLASH_REGION_SIZE;
+    const uint32_t msp         = table->msp;
+    const uint32_t reset       = (uint32_t)table->reset_handler;
+    const uint32_t entry       = reset & ~1U;
+    return msp > ram_start && msp <= ram_end && (msp & 0x3U) == 0 &&
+           (reset & 1U) != 0 && entry >= flash_start && entry < flash_end;
+}
+
+/// Whether `policy` starts the user image after a reset with this RESETREAS.
+static bool _autostart_policy_allows(uint8_t policy, uint32_t resetreas) {
+    switch (policy) {
+        case SWRMT_AUTOSTART_POWER_ON:
+            // Power-on and brown-out both read 0.
+            return resetreas == 0 ||
+                   resetreas == (RESET_RESETREAS_RESETPIN_Detected << RESET_RESETREAS_RESETPIN_Pos);
+        default:
+            return false;
+    }
+}
+
+/// Whether SW2 is held, then returns the pin to its reset state.
+static bool _sw2_held(void) {
+#if defined(BOARD_DOTBOT_V3)
+    const bool held = db_gpio_read(&_sw2) == 0;
+    NRF_P1_S->PIN_CNF[_sw2.pin] = GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos;
+    return held;
+#else
+    return false;
+#endif
+}
+
+/// Whether this boot starts the user image without an explicit start. Needs
+/// the net core's config loaded (net_ready) and the battery level read.
+static bool _should_autostart(uint32_t resetreas, bool sw2_held) {
+    if (!_autostart_policy_allows(ipc_shared_data.device_info.autostart, resetreas)) {
+        return false;
+    }
+    if (sw2_held) {
+        puts("Autostart skipped: SW2 held");
+        return false;
+    }
+    if (!_image_bootable()) {
+        puts("Autostart skipped: no bootable user image");
+        return false;
+    }
+    if (device_info_ota_pending()) {
+        puts("Autostart skipped: the last OTA did not finish");
+        return false;
+    }
+    if (ipc_shared_data.battery_level <= BATTERY_VOLTAGE_WARNING) {
+        printf("Autostart skipped: battery at %u mV\n", ipc_shared_data.battery_level);
+        return false;
+    }
+    puts("Autostart");
+    return true;
+}
+
 int main(void) {
 
     setup_watchdog1();
@@ -290,7 +368,7 @@ int main(void) {
     // First 4 flash regions (64kiB) is secure and contains the bootloader
     tz_configure_flash_secure(0, 4);
     // Configure non secure flash address space
-    tz_configure_flash_non_secure(4, 60);
+    tz_configure_flash_non_secure(NS_FLASH_FIRST_REGION, NS_FLASH_REGION_COUNT);
 
     // Management code
     // Application mutex must be non secure because it's shared with the network which is itself non secure
@@ -347,6 +425,11 @@ int main(void) {
     uint32_t resetreas = NRF_RESET_S->RESETREAS;
     NRF_RESET_S->RESETREAS = NRF_RESET_S->RESETREAS;
 
+#if defined(BOARD_DOTBOT_V3)
+    // Configured now so the input has settled by the time _sw2_held() reads it.
+    db_gpio_init(&_sw2, DB_GPIO_IN_PU);
+#endif
+
     ipc_shared_data.crash_report.reset_reason = resetreas;
     if (crash_latch.magic == CRASH_LATCH_MAGIC) {
         ipc_shared_data.crash_report.fault   = (uint8_t)crash_latch.fault;
@@ -401,11 +484,13 @@ int main(void) {
     uint32_t boot_intent = _boot_intent;
     _boot_intent = 0;
 
-    // Boot user image after soft system reset, but only when the previous run
-    // explicitly asked for it. Calibration-commit resets fall through to
-    // bootloader-ready mode.
-    if ((resetreas & RESET_RESETREAS_SREQ_Detected << RESET_RESETREAS_SREQ_Pos)
-        && boot_intent == SWRMT_BOOT_INTENT_USER_IMAGE) {
+    // Boot user image after soft system reset when the previous run explicitly
+    // asked for it, or when the stored autostart policy covers this reset.
+    // Calibration-commit resets fall through to bootloader-ready mode.
+    const bool sw2_held = _sw2_held();
+    if (((resetreas & RESET_RESETREAS_SREQ_Detected << RESET_RESETREAS_SREQ_Pos)
+         && boot_intent == SWRMT_BOOT_INTENT_USER_IMAGE)
+        || _should_autostart(resetreas, sw2_held)) {
         // Experiment is running
         ipc_shared_data.status = SWRMT_APPLICATION_RUNNING;
 
@@ -461,6 +546,7 @@ int main(void) {
             device_info_set_image_state(SWRMT_IMAGE_STATE_DOWNLOADING);
 
             if (_bootloader_vars.ota_require_erase) {
+                device_info_mark_ota_pending();
                 // Erase non secure flash
                 uint32_t pages_count = (ipc_shared_data.ota.image_size / FLASH_PAGE_SIZE) + (ipc_shared_data.ota.image_size % FLASH_PAGE_SIZE != 0);
                 printf("Pages to erase: %u\n", pages_count);

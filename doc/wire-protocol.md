@@ -46,7 +46,7 @@ corrupt frame - see "Compatibility" below.
 
 ## Message types
 
-`0x80`-`0x8F` is the core range; `0xA0`-`0xA3` were appended later for
+`0x80`-`0x90` is the core range; `0xA0`-`0xA3` were appended later for
 custom messages and LH2 calibration (`0xA1` and `0xA2` are reserved and never accepted). Direction is `H->D` for host to device
 and `D->H` for device to host.
 
@@ -67,7 +67,8 @@ and `D->H` for device to host.
 | `0x8C` | `OTA_FINALIZE` | H->D | 32 B | verify the whole image |
 | `0x8D` | `OTA_FINALIZE_RESP` | D->H | 1 B | did the image hash match? |
 | `0x8E` | `REQUEST_MESSAGE` | H->D | 2 B | emit one message, once |
-| `0x8F` | `DEVICE_INFO_RESP` | D->H | 179 B | what this device is running |
+| `0x8F` | `DEVICE_INFO_RESP` | D->H | 180 B | what this device is running |
+| `0x90` | `AUTOSTART` | H->D | 1 B | store the autostart policy, then reset |
 | `0xA0` | `MESSAGE` | H->D | 1..N B | opaque text to the user image |
 | `0xA2` | `LH2_CAPTURE` | - | - | **retired**, ID reserved |
 | `0xA3` | `LH2_CALIBRATION` | H->D | 84 B | one station's homography |
@@ -225,7 +226,7 @@ host; see "The generation counter" below for when to read it again.
 
 | Offset | Field | Size | Notes |
 |---|---|---|---|
-| 0 | `info_version` | 1 | schema version of this message; currently 4 |
+| 0 | `info_version` | 1 | schema version of this message; currently 5 |
 | 1 | `info_gen` | 1 | echoes the counter in `0x80` |
 | 2 | `boot_count` | 4 | reboots since the record was created |
 | 6 | `uptime_s` | 4 | seconds since this boot |
@@ -241,8 +242,9 @@ host; see "The generation counter" below for when to read it again.
 | 154 | `lh2_flags` | 1 | bit 0 calibration valid (set exactly when the mask is non-zero), bit 1 loaded from flash, bit 2 LH2 sensor failed to initialise this boot |
 | 155 | `lh2_site_name` | 16 | site of the loaded calibration, NUL-padded; all zero when none |
 | 171 | `lh2_calibration_id` | 8 | leading bytes of the loaded calibration file's id; all zero when none |
+| 179 | `autostart` | 1 | the autostart policy in effect, see `0x90` |
 
-Total 179 bytes, leaving 55 spare in a 234-byte payload.
+Total 180 bytes, leaving 54 spare in a 234-byte payload.
 
 **`image_digest` is the identity. `image_name` and `image_version` are
 decoration.** A client compares digests; it must never make a decision on the
@@ -328,6 +330,27 @@ Messages fill their slots in RAM, a repeat overwrites its own slot, and once
 every station of the mask has arrived the core writes the config page and
 resets the SoC so both cores come up with the new calibration. A reset before
 then discards the half-received push and keeps the page that was there.
+
+### `0x90` AUTOSTART
+
+| Offset | Field | Size | Notes |
+|---|---|---|---|
+| 0 | `policy` | 1 | 0 `off`, 1 `power-on`; 2 and 3 are reserved |
+
+When the bootloader starts the user image without a `START`. Under `off` it
+never does. Under `power-on` it does after a power-on (`RESETREAS` 0, which a
+brown-out also reads as) or a reset-pin reset, provided the image's vector
+table is plausible, no OTA erased the image without a verified finalize since,
+and the battery is above the warning level. `STOP` (a watchdog reset), a
+calibration or autostart commit (a soft reset that asks for the bootloader)
+and a crash never autostart.
+
+The policy is the byte at offset 872 of the network core's config page, the
+same page the cable flash writes; an erased byte and any value not listed
+read as `off`. Only a device in the bootloader takes the message. A new
+policy rewrites the page and resets the SoC into the bootloader, a repeat of
+the one in effect changes nothing, so a host can resend until `0x8F` reports
+it.
 
 ## The generation counter
 

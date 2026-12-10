@@ -217,6 +217,10 @@ class DeviceList(BaseModel):
         raise ValueError("devices must be a string or list of strings")
 
 
+class AutostartRequest(DeviceList):
+    policy: str
+
+
 class FlashRequest(BaseModel):
     firmware_b64: str
     devices: Optional[Union[str, List[str]]] = None
@@ -614,6 +618,21 @@ async def stop(
     async with controller_lock:
         await run_in_threadpool(controller.stop, devices=devices)
 
+    return JSONResponse(content={"response": "done"})
+
+
+@api.post("/autostart", dependencies=[Depends(verify_jwt)])
+async def autostart(request: Request, payload: AutostartRequest):
+    controller: Controller = request.app.state.controller
+    async with controller_lock:
+        try:
+            await run_in_threadpool(
+                controller.set_autostart,
+                payload.policy,
+                devices=payload.devices,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
     return JSONResponse(content={"response": "done"})
 
 

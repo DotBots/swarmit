@@ -123,6 +123,8 @@ class PayloadType(IntEnum):
     # Generic one-shot query and the one reply it can currently ask for.
     SWARMIT_REQUEST_MESSAGE = 0x8E
     SWARMIT_DEVICE_INFO_RESP = 0x8F
+    # Store the autostart policy in the config page; the robot then resets.
+    SWARMIT_AUTOSTART = 0x90
 
     # Custom messages
     SWARMIT_MESSAGE = 0xA0
@@ -293,7 +295,11 @@ INFO_STRING_LEN = 32
 IMAGE_DIGEST_LEN = 8
 # Schema version this host understands in SWARMIT_DEVICE_INFO_RESP. A bot
 # reporting an older one runs firmware to reflash.
-DEVICE_INFO_VERSION = 4
+DEVICE_INFO_VERSION = 5
+# When the bootloader starts the user image without an explicit start, by the
+# name the CLI takes and the value the config page and device info carry
+# (swrmt_autostart_t). Any other value reads as off on the device.
+AUTOSTART_POLICIES = {"off": 0, "power-on": 1}
 # The LH2 site name and calibration id, as the calibration message, the
 # config page and device info carry them.
 LH2_SITE_NAME_LEN = 16
@@ -469,6 +475,19 @@ class PayloadStart(PayloadEmpty):
 @dataclass
 class PayloadStop(PayloadEmpty):
     """Dataclass that holds an application stop request packet."""
+
+
+@dataclass
+class PayloadAutostart(Payload):
+    """Host -> device: store this AUTOSTART_POLICIES value, then reset."""
+
+    metadata: list[PayloadFieldMetadata] = dataclasses.field(
+        default_factory=lambda: [
+            PayloadFieldMetadata(name="policy", disp="pol."),
+        ]
+    )
+
+    policy: int = 0
 
 
 @dataclass
@@ -807,6 +826,7 @@ class PayloadDeviceInfo(Payload):
                 type_=bytes,
                 length=LH2_CALIBRATION_ID_LEN,
             ),
+            PayloadFieldMetadata(name="autostart", disp="auto"),
         ]
     )
 
@@ -840,6 +860,7 @@ class PayloadDeviceInfo(Payload):
     lh2_calibration_id: bytes = dataclasses.field(
         default_factory=lambda: bytes(LH2_CALIBRATION_ID_LEN)
     )
+    autostart: int = 0
 
     def from_bytes(self, bytes_):
         """Parse a reply; one older than DEVICE_INFO_VERSION keeps only its
@@ -905,6 +926,7 @@ register_parser(PayloadType.SWARMIT_OTA_FINALIZE, PayloadOTAFinalize)
 register_parser(PayloadType.SWARMIT_OTA_FINALIZE_RESP, PayloadOTAFinalizeResp)
 register_parser(PayloadType.SWARMIT_REQUEST_MESSAGE, PayloadRequestMessage)
 register_parser(PayloadType.SWARMIT_DEVICE_INFO_RESP, PayloadDeviceInfo)
+register_parser(PayloadType.SWARMIT_AUTOSTART, PayloadAutostart)
 register_parser(PayloadType.SWARMIT_EVENT_LOG, PayloadEvent)
 register_parser(PayloadType.SWARMIT_MESSAGE, PayloadMessage)
 register_parser(PayloadType.SWARMIT_LH2_CALIBRATION, PayloadCalibrationData)

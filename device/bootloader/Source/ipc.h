@@ -84,7 +84,7 @@ typedef struct {
     uint8_t  reserved;                              ///< aligns lh2_station_mask
     uint16_t lh2_station_mask;                      ///< net core writes
     uint8_t  lh2_flags;                             ///< net core writes, except SWRMT_LH2_FLAG_SENSOR_FAILED, which the app core does
-    uint8_t  reserved_end;                          ///< keeps the size a multiple of 4
+    uint8_t  autostart;                             ///< swrmt_autostart_t in effect; net core writes
 } ipc_device_info_t;
 
 typedef struct __attribute__((packed)) {
@@ -168,6 +168,7 @@ _Static_assert(offsetof(ipc_lh2_calibration_t, site_name) == 836, "ipc_lh2_calib
 _Static_assert(offsetof(ipc_lh2_calibration_t, calibration_id) == 852, "ipc_lh2_calibration_t layout must match the other core's copy");
 _Static_assert(offsetof(ipc_device_info_t, lh2_station_mask) % 2 == 0, "lh2_station_mask is read with halfword accesses");
 _Static_assert(sizeof(ipc_device_info_t) == 152, "ipc_device_info_t size must match the other core's copy");
+_Static_assert(offsetof(ipc_device_info_t, autostart) == 151, "ipc_device_info_t layout must match the other core's copy");
 _Static_assert(sizeof(ipc_device_info_t) % 4 == 0,
                "ipc_device_info_t size must be a multiple of 4");
 _Static_assert(offsetof(ipc_shared_data_t, device_info) % 4 == 0,

@@ -205,6 +205,18 @@ class HTTPSwarmitClient:
     def message(self, text: str) -> None:
         self._request("POST", "/message", body={"message": text})
 
+    def set_autostart(
+        self, policy: str, devices: list[str] | None = None
+    ) -> None:
+        self._request(
+            "POST",
+            "/autostart",
+            body={
+                "policy": policy,
+                "devices": list(devices) if devices else None,
+            },
+        )
+
     def send_lh2_calibration(
         self, blob: bytes, devices: list[str] | None = None
     ) -> None:

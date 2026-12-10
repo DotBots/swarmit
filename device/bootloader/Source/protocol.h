@@ -36,7 +36,7 @@
 #define SWRMT_OTA_PROTOCOL_VERSION  (2U)
 
 /// Schema version carried in every SWRMT_MSG_DEVICE_INFO_RESP.
-#define SWRMT_DEVICE_INFO_VERSION   (4U)
+#define SWRMT_DEVICE_INFO_VERSION   (5U)
 
 /// Ceiling for identity strings, including the NUL terminator. Matter
 /// (VendorName/ProductName/SerialNumber), Zigbee (ManufacturerName/
@@ -72,6 +72,15 @@ typedef enum {
     SWRMT_IMAGE_RESULT_UPDATE_FAILED = 8,
 } swrmt_image_result_t;
 
+/// When the bootloader starts the user image without being asked, stored in
+/// the network core's config page. Erased flash (0xFF) and every value not
+/// listed here read as off; 2 is reserved for an app-requested reset and 3
+/// is reserved and unassigned.
+typedef enum {
+    SWRMT_AUTOSTART_OFF = 0,        ///< only after an explicit start
+    SWRMT_AUTOSTART_POWER_ON = 1,   ///< also after a power-on or a reset-pin reset
+} swrmt_autostart_t;
+
 /// Bits of swrmt_device_info_pkt_t.lh2_flags.
 #define SWRMT_LH2_FLAG_VALID        (1U << 0)   ///< set exactly when lh2_station_mask is non-zero
 #define SWRMT_LH2_FLAG_FROM_FLASH   (1U << 1)   ///< it came from the provisioned config page
@@ -105,12 +114,19 @@ typedef struct __attribute__((packed)) {
     uint8_t  lh2_flags;                             ///< SWRMT_LH2_FLAG_*
     char     lh2_site_name[SWRMT_LH2_SITE_NAME_LEN];            ///< site of the loaded calibration, all zero if none
     uint8_t  lh2_calibration_id[SWRMT_LH2_CALIBRATION_ID_LEN];  ///< id of the loaded calibration, all zero if none
+    uint8_t  autostart;                                         ///< swrmt_autostart_t in effect
 } swrmt_device_info_pkt_t;
 
-_Static_assert(sizeof(swrmt_device_info_pkt_t) == 179,
+_Static_assert(sizeof(swrmt_device_info_pkt_t) == 180,
                "swrmt_device_info_pkt_t is a wire format; its size is part of the contract");
 _Static_assert(offsetof(swrmt_device_info_pkt_t, lh2_station_mask) == 152, "swrmt_device_info_pkt_t is a wire format");
 _Static_assert(offsetof(swrmt_device_info_pkt_t, lh2_flags) == 154, "swrmt_device_info_pkt_t is a wire format");
+_Static_assert(offsetof(swrmt_device_info_pkt_t, autostart) == 179, "swrmt_device_info_pkt_t is a wire format");
+
+/// Payload of SWRMT_MSG_AUTOSTART.
+typedef struct __attribute__((packed)) {
+    uint8_t policy;                             ///< swrmt_autostart_t
+} swrmt_autostart_pkt_t;
 
 typedef struct __attribute__((packed)) {
     uint32_t index;                             ///< Index of the chunk
@@ -162,6 +178,7 @@ typedef enum {
     SWRMT_MSG_OTA_FINALIZE_RESP = 0x8D,      ///< device -> host: image SHA256 match result
     SWRMT_MSG_REQUEST_MESSAGE = 0x8E,        ///< host -> device: emit one message once
     SWRMT_MSG_DEVICE_INFO_RESP = 0x8F,       ///< device -> host: what this bot is running
+    SWRMT_MSG_AUTOSTART = 0x90,              ///< host -> device: store the autostart policy, then reset
 } swrmt_message_type_t;
 
 /// Application type

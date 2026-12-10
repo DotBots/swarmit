@@ -39,6 +39,7 @@ from swarmit.testbed.helpers import (
 )
 from swarmit.testbed.logger import setup_logging
 from swarmit.testbed.protocol import (
+    AUTOSTART_POLICIES,
     PayloadCalibrationData,
     StatusType,
     decode_string_field,
@@ -405,6 +406,64 @@ def stop(ctx):
         _live_run(
             client, lambda: client.stop(devices=devices), settings, "to stop"
         )
+
+
+@main.command()
+@click.argument("policy", type=click.Choice(tuple(AUTOSTART_POLICIES)))
+@click.pass_context
+def autostart(ctx, policy):
+    """Set when robots start their app by themselves: off or power-on.
+
+    The policy is stored on each robot, so it outlives power cycles and needs
+    no gateway: power-on starts the app at power-on and on the reset button,
+    off waits for `start`. Only robots in the bootloader take it, and one that
+    takes a new policy resets into the bootloader. `info` reads it back.
+    """
+    settings = ctx.obj["settings"]
+    with build_client(settings, no_server=ctx.obj["no_server"]) as client:
+        status = client.status()
+        busy = _filter_by_status(
+            status,
+            settings.devices,
+            StatusType.Running,
+            StatusType.Stopping,
+            StatusType.Resetting,
+            StatusType.Programming,
+        )
+        if busy:
+            print(
+                f"[yellow]Not in the bootloader, so left as they are (stop "
+                f"them first): {', '.join(sorted(busy))}[/]"
+            )
+        ready = _filter_by_status(
+            status, settings.devices, StatusType.Bootloader
+        )
+        if not ready:
+            print("No device in the bootloader to set")
+            return
+        devices = settings.devices if settings.devices else None
+        _live_run(
+            client,
+            lambda: client.set_autostart(policy, devices=devices),
+            settings,
+            f"to set autostart {policy}",
+        )
+        client.refresh_device_info(ready)
+        status = client.status()
+        pending = sorted(
+            addr
+            for addr in ready
+            if getattr(status.get(addr), "info", None) is None
+            or status[addr].info.autostart_name != policy
+        )
+        print(
+            f"{len(ready) - len(pending)}/{len(ready)} report autostart {policy}"
+        )
+        if pending:
+            print(
+                f"[yellow]Not confirmed yet: {', '.join(pending)}. Robots that "
+                "took the policy are restarting; run `info` once they rejoin.[/]"
+            )
 
 
 @main.command()

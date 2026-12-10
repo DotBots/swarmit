@@ -449,3 +449,22 @@ def test_serialise_node_falls_back_to_the_raw_value_for_an_unknown_enum():
     out = _serialise_node(NodeStatus(info=DeviceInfo(image_result=99)))
 
     assert out["info"]["image_result_name"] == "99"
+
+
+def test_autostart_endpoint(client):
+    res = client.post(
+        "/autostart",
+        json={"policy": "power-on", "devices": "00000001"},
+        headers={"Authorization": "Bearer FAKE_TOKEN"},
+    )
+    assert res.status_code == 200
+    assert res.json() == {"response": "done"}
+
+
+def test_autostart_endpoint_refuses_an_unknown_policy(client):
+    res = client.post(
+        "/autostart",
+        json={"policy": "always"},
+        headers={"Authorization": "Bearer FAKE_TOKEN"},
+    )
+    assert res.status_code == 400
