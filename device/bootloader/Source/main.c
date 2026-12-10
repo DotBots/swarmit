@@ -91,6 +91,10 @@ static const gpio_t _status_blue_led = { .port = DB_RGB_LED_PWM_BLUE_PORT, .pin 
 
 static bootloader_app_data_t _bootloader_vars = { 0 };
 
+#if defined(BOARD_DOTBOT_V3)
+static const gpio_t _sw2 = { .port = 1, .pin = 9 };  ///< mcu-sw, pulled up by R4, low when pressed
+#endif
+
 typedef void (*reset_handler_t)(void) __attribute__((cmse_nonsecure_call));
 
 typedef struct {
@@ -320,10 +324,25 @@ static bool _autostart_policy_allows(uint8_t policy, uint32_t resetreas) {
     }
 }
 
+/// Whether SW2 is held, then returns the pin to its reset state.
+static bool _sw2_held(void) {
+#if defined(BOARD_DOTBOT_V3)
+    const bool held = db_gpio_read(&_sw2) == 0;
+    NRF_P1_S->PIN_CNF[_sw2.pin] = GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos;
+    return held;
+#else
+    return false;
+#endif
+}
+
 /// Whether this boot starts the user image without an explicit start. Needs
 /// the net core's config loaded (net_ready) and the battery level read.
-static bool _should_autostart(uint32_t resetreas) {
+static bool _should_autostart(uint32_t resetreas, bool sw2_held) {
     if (!_autostart_policy_allows(ipc_shared_data.device_info.autostart, resetreas)) {
+        return false;
+    }
+    if (sw2_held) {
+        puts("Autostart skipped: SW2 held");
         return false;
     }
     if (!_image_bootable()) {
@@ -406,6 +425,11 @@ int main(void) {
     uint32_t resetreas = NRF_RESET_S->RESETREAS;
     NRF_RESET_S->RESETREAS = NRF_RESET_S->RESETREAS;
 
+#if defined(BOARD_DOTBOT_V3)
+    // Configured now so the input has settled by the time _sw2_held() reads it.
+    db_gpio_init(&_sw2, DB_GPIO_IN_PU);
+#endif
+
     ipc_shared_data.crash_report.reset_reason = resetreas;
     if (crash_latch.magic == CRASH_LATCH_MAGIC) {
         ipc_shared_data.crash_report.fault   = (uint8_t)crash_latch.fault;
@@ -463,9 +487,10 @@ int main(void) {
     // Boot user image after soft system reset when the previous run explicitly
     // asked for it, or when the stored autostart policy covers this reset.
     // Calibration-commit resets fall through to bootloader-ready mode.
+    const bool sw2_held = _sw2_held();
     if (((resetreas & RESET_RESETREAS_SREQ_Detected << RESET_RESETREAS_SREQ_Pos)
          && boot_intent == SWRMT_BOOT_INTENT_USER_IMAGE)
-        || _should_autostart(resetreas)) {
+        || _should_autostart(resetreas, sw2_held)) {
         // Experiment is running
         ipc_shared_data.status = SWRMT_APPLICATION_RUNNING;
 
