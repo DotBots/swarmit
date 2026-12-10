@@ -262,8 +262,7 @@ static void _load_config(void) {
     ipc_shared_data.device_info.lh2_station_mask = (uint16_t)mask;
     ipc_shared_data.device_info.lh2_flags = calibrated ? (SWRMT_LH2_FLAG_VALID | SWRMT_LH2_FLAG_FROM_FLASH) : 0;
 
-    // Read by the bootloader once net_ready is set, to decide whether this
-    // boot starts the user image.
+    // Must be set before net_ready.
     ipc_shared_data.device_info.autostart = (cfg_flash->magic == SWARMIT_CONFIG_MAGIC_VALUE)
         ? _autostart_policy(_app_vars.config.autostart)
         : SWRMT_AUTOSTART_OFF;

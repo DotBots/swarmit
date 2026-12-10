@@ -74,8 +74,7 @@ typedef struct __attribute__((packed)) {
     char     image_name[SWRMT_INFO_STRING_LEN];
     char     image_version[SWRMT_INFO_STRING_LEN];
     /// Non-zero from the erase at OTA start until a verified finalize, so an
-    /// image cut off anywhere in between is never autostarted. Taken from
-    /// the padding, which older records hold as zero.
+    /// image cut off anywhere in between is never autostarted.
     uint32_t ota_pending;
     /// Pads the record out to the slot size. Adding a field here costs no
     /// change to the slot layout, and therefore no migration.

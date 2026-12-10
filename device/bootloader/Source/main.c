@@ -295,7 +295,7 @@ static void _load_calibration(void) {
 
 /// Whether the user image's vector table can be booted: an initial stack
 /// pointer inside non-secure RAM and a Thumb reset handler inside non-secure
-/// flash. Erased flash and a partially written first page fail.
+/// flash. Rejects erased flash; a valid table over a partial image passes.
 static bool _image_bootable(void) {
     const uint32_t ram_start   = RAM_BASE_ADDRESS + NS_RAM_FIRST_REGION * SPU_RAM_REGION_SIZE;
     const uint32_t ram_end     = ram_start + NS_RAM_REGION_COUNT * SPU_RAM_REGION_SIZE;
@@ -312,8 +312,7 @@ static bool _image_bootable(void) {
 static bool _autostart_policy_allows(uint8_t policy, uint32_t resetreas) {
     switch (policy) {
         case SWRMT_AUTOSTART_POWER_ON:
-            // Power-on and brown-out both read 0; the battery check in
-            // _should_autostart() is what keeps a brown-out from looping.
+            // Power-on and brown-out both read 0.
             return resetreas == 0 ||
                    resetreas == (RESET_RESETREAS_RESETPIN_Detected << RESET_RESETREAS_RESETPIN_Pos);
         default:
