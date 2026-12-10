@@ -237,8 +237,12 @@ void device_info_init(void) {
     // Until boot-time verification lands, the record is trusted as written:
     // it was only ever stored after a whole-image SHA256 match.
     ipc_shared_data.device_info.image_state = SWRMT_IMAGE_STATE_IDLE;
-    ipc_shared_data.device_info.image_result =
-        (_record.image_size > 0) ? SWRMT_IMAGE_RESULT_SUCCESS : SWRMT_IMAGE_RESULT_INITIAL;
+    if (_record.ota_pending) {
+        ipc_shared_data.device_info.image_result = SWRMT_IMAGE_RESULT_UPDATE_FAILED;
+    } else {
+        ipc_shared_data.device_info.image_result =
+            (_record.image_size > 0) ? SWRMT_IMAGE_RESULT_SUCCESS : SWRMT_IMAGE_RESULT_INITIAL;
+    }
     _publish();
     // Advances and persists the counter, so this boot presents a value no
     // previous boot or event has used. Also writes the bumped boot_count,
