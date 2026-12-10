@@ -293,7 +293,11 @@ INFO_STRING_LEN = 32
 IMAGE_DIGEST_LEN = 8
 # Schema version this host understands in SWARMIT_DEVICE_INFO_RESP. A bot
 # reporting an older one runs firmware to reflash.
-DEVICE_INFO_VERSION = 4
+DEVICE_INFO_VERSION = 5
+# When the bootloader starts the user image without an explicit start, by the
+# name the CLI takes and the value the config page and device info carry
+# (swrmt_autostart_t). Any other value reads as off on the device.
+AUTOSTART_POLICIES = {"off": 0, "power-on": 1}
 # The LH2 site name and calibration id, as the calibration message, the
 # config page and device info carry them.
 LH2_SITE_NAME_LEN = 16
@@ -807,6 +811,7 @@ class PayloadDeviceInfo(Payload):
                 type_=bytes,
                 length=LH2_CALIBRATION_ID_LEN,
             ),
+            PayloadFieldMetadata(name="autostart", disp="auto"),
         ]
     )
 
@@ -840,6 +845,7 @@ class PayloadDeviceInfo(Payload):
     lh2_calibration_id: bytes = dataclasses.field(
         default_factory=lambda: bytes(LH2_CALIBRATION_ID_LEN)
     )
+    autostart: int = 0
 
     def from_bytes(self, bytes_):
         """Parse a reply; one older than DEVICE_INFO_VERSION keeps only its

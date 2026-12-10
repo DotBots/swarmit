@@ -37,6 +37,7 @@ from swarmit.testbed.protocol import (
     _RR_SREQ,
     _RR_WDT0,
     _RR_WDT1,
+    AUTOSTART_POLICIES,
     BROADCAST_ADDRESS,
     DEVICE_INFO_VERSION,
     LH2_FLAG_FROM_FLASH,
@@ -161,6 +162,7 @@ class DeviceInfo:
     lh2_flags: int = 0
     lh2_site_name: str = ""  # "" when the bot holds none
     lh2_calibration_id: str = ""  # 16 hex characters, "" when none
+    autostart: int = 0  # AUTOSTART_POLICIES value in effect
     raw: str = ""  # hex of the full device-info packet as received
 
     @classmethod
@@ -187,6 +189,7 @@ class DeviceInfo:
                 if any(payload.lh2_calibration_id)
                 else ""
             ),
+            autostart=payload.autostart,
         )
 
     @property
@@ -232,6 +235,13 @@ class DeviceInfo:
             return ImageResult(self.image_result).name
         except ValueError:
             return f"result{self.image_result}"
+
+    @property
+    def autostart_name(self) -> str:
+        for name, value in AUTOSTART_POLICIES.items():
+            if value == self.autostart:
+                return name
+        return f"policy{self.autostart}"
 
     @property
     def lh2_stations(self) -> list[int]:
@@ -844,6 +854,7 @@ def generate_info(status_data, devices=[], show_raw=False):
                 f"{format_uptime(info.uptime_s)}   "
                 f"(boot #{info.boot_count})",
             )
+            table.add_row("Autostart", info.autostart_name)
 
         # Outside the device-info block on purpose: a bot that has not answered
         # still gets a calibration line, saying so, rather than none at all.
